@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WiFi Password Predictor</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+/* ── Reset & Base ──────────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#09090f;--bg2:#0f0f1a;--bg3:#14142a;--bg4:#1a1a35;
+  --green:#00ff41;--green2:#00cc33;--cyan:#00d4ff;--red:#ff3355;
+  --yellow:#ffd600;--purple:#9c27b0;--orange:#ff6f00;
+  --text:#c8d0e0;--text2:#7a8499;--border:#1e2040;
+  --font:"Courier New",Courier,monospace;
+}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;overflow:hidden}
+
+/* ── Scrollbar ─────────────────────────────────────────────── */
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:3px}
+
+/* ── Header ────────────────────────────────────────────────── */
+#header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 18px;background:var(--bg2);border-bottom:1px solid var(--border);
+  height:48px;flex-shrink:0;
+}
+#header .logo{color:var(--green);font-size:16px;font-weight:bold;letter-spacing:3px;text-transform:uppercase}
+#header .logo span{color:var(--cyan)}
+#conn-dot{width:9px;height:9px;border-radius:50%;background:var(--red);display:inline-block;margin-right:6px;transition:background .3s}
+#conn-dot.ok{background:var(--green)}
+#header-right{display:flex;align-items:center;gap:12px;font-size:11px;color:var(--text2)}
+
+/* ── Layout ────────────────────────────────────────────────── */
+#app{display:flex;height:calc(100vh - 48px);overflow:hidden}
+#left{width:380px;min-width:320px;display:flex;flex-direction:column;border-right:1px solid var(--border);overflow-y:auto;background:var(--bg2)}
+#right{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── Cards ─────────────────────────────────────────────────── */
+.card{border-bottom:1px solid var(--border);padding:14px 16px}
+.card-title{
+  font-size:11px;text-transform:uppercase;letter-spacing:2px;
+  color:var(--cyan);margin-bottom:10px;display:flex;align-items:center;gap:8px;
+  cursor:pointer;user-select:none;
+}
+.card-title .badge{
+  background:var(--bg4);color:var(--text2);font-size:10px;
+  padding:1px 6px;border-radius:10px;
+}
+.card-body{transition:all .2s}
+.card-body.collapsed{display:none}
+
+/* ── Buttons ───────────────────────────────────────────────── */
+.btn{
+  border:none;cursor:pointer;font-family:var(--font);font-size:12px;
+  padding:7px 14px;border-radius:4px;text-transform:uppercase;letter-spacing:1px;
+  transition:all .15s;display:inline-flex;align-items:center;gap:6px;
+}
+.btn-green{background:var(--green);color:#000;font-weight:bold}
+.btn-green:hover{background:var(--green2)}
+.btn-green:disabled{background:#1a3a1a;color:#3a5a3a;cursor:not-allowed}
+.btn-red{background:var(--red);color:#fff}
+.btn-red:hover{background:#cc1133}
+.btn-red:disabled{background:#3a1a1a;color:#5a3a3a;cursor:not-allowed}
+.btn-ghost{background:transparent;color:var(--cyan);border:1px solid var(--cyan)}
+.btn-ghost:hover{background:var(--cyan);color:#000}
+.btn-sm{padding:4px 10px;font-size:11px}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+/* ── Inputs ────────────────────────────────────────────────── */
+input[type=text],input[type=number],textarea,select{
+  background:var(--bg3);border:1px solid var(--border);color:var(--text);
+  font-family:var(--font);font-size:12px;padding:6px 10px;border-radius:4px;
+  width:100%;outline:none;transition:border-color .15s;
+}
+input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{border-color:var(--cyan)}
+input[type=range]{width:100%;accent-color:var(--cyan)}
+label{font-size:11px;color:var(--text2);display:block;margin-bottom:3px;margin-top:8px}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+/* ── Network list ──────────────────────────────────────────── */
+#network-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow-y:auto}
+.net-card{
+  background:var(--bg3);border:1px solid var(--border);border-radius:6px;
+  padding:9px 12px;cursor:pointer;transition:all .15s;display:flex;align-items:center;gap:10px;
+}
+.net-card:hover{border-color:var(--cyan);background:var(--bg4)}
+.net-card.selected{border-color:var(--green);background:#071a0f}
+.net-card .net-ssid{color:var(--text);font-weight:bold;flex:1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.net-card .net-sec{font-size:10px;color:var(--yellow);padding:1px 5px;border-radius:3px;border:1px solid var(--yellow)}
+.net-card .net-sec.open{color:var(--green);border-color:var(--green)}
+.signal-bars{display:flex;align-items:flex-end;gap:2px;height:16px}
+.signal-bars .bar{width:4px;background:var(--bg4);border-radius:1px}
+.signal-bars .bar.lit{background:var(--green)}
+.signal-bars .bar:nth-child(1){height:4px}
+.signal-bars .bar:nth-child(2){height:7px}
+.signal-bars .bar:nth-child(3){height:10px}
+.signal-bars .bar:nth-child(4){height:14px}
+.signal-bars .bar:nth-child(5){height:16px}
+#no-networks{color:var(--text2);font-size:12px;text-align:center;padding:20px 0}
+#selected-ssid-display{
+  margin-top:8px;padding:6px 10px;background:var(--bg3);border:1px solid var(--green);
+  border-radius:4px;color:var(--green);font-size:12px;display:none;
+}
+
+/* ── Profile accordion ─────────────────────────────────────── */
+.section-header{
+  font-size:11px;text-transform:uppercase;letter-spacing:1.5px;
+  color:var(--purple);margin:10px 0 6px;cursor:pointer;display:flex;align-items:center;gap:6px;
+  user-select:none;
+}
+.section-header::before{content:"▸";font-size:10px;transition:transform .2s}
+.section-header.open::before{transform:rotate(90deg)}
+.section-body{display:none}
+.section-body.open{display:block}
+
+/* ── Right panel ───────────────────────────────────────────── */
+#right-top{display:flex;gap:0;border-bottom:1px solid var(--border);height:180px;flex-shrink:0}
+#prev-pw-panel{flex:1;padding:12px 14px;border-right:1px solid var(--border)}
+#settings-panel{width:220px;padding:12px 14px}
+#prev-pw-panel textarea{height:100px;resize:none;font-size:11px}
+
+/* ── Attack controls ───────────────────────────────────────── */
+#attack-controls{
+  display:flex;align-items:center;gap:10px;padding:10px 14px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;
+}
+#phase-badge{
+  padding:3px 12px;border-radius:20px;font-size:11px;font-weight:bold;
+  letter-spacing:1px;border:1px solid var(--text2);color:var(--text2);
+  transition:all .3s;
+}
+#phase-badge.prev{border-color:var(--yellow);color:var(--yellow)}
+#phase-badge.common{border-color:var(--cyan);color:var(--cyan)}
+#phase-badge.predicted{border-color:var(--purple);color:var(--purple)}
+
+/* ── Stats bar ─────────────────────────────────────────────── */
+#stats-bar{
+  padding:8px 14px;background:var(--bg3);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:20px;flex-shrink:0;
+}
+.stat-item{display:flex;flex-direction:column;gap:1px}
+.stat-label{font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:1px}
+.stat-value{font-size:14px;color:var(--green);font-weight:bold}
+.stat-value.dim{color:var(--text2)}
+#progress-wrap{flex:1;position:relative}
+#progress-bar-bg{height:8px;background:var(--bg4);border-radius:4px;overflow:hidden}
+#progress-bar-fill{height:8px;background:var(--green);border-radius:4px;width:0%;transition:width .3s}
+#progress-pct{position:absolute;right:0;top:-14px;font-size:10px;color:var(--green)}
+#trying-display{
+  padding:5px 14px;background:var(--bg2);border-bottom:1px solid var(--border);
+  font-size:12px;display:flex;align-items:center;gap:8px;flex-shrink:0;min-height:28px;
+}
+#trying-label{color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:1px}
+#trying-pw{color:var(--cyan);font-weight:bold;letter-spacing:1px}
+.cursor-blink{display:inline-block;width:8px;height:12px;background:var(--cyan);margin-left:2px;animation:blink .7s step-end infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+/* ── Terminal ──────────────────────────────────────────────── */
+#terminal{flex:1;overflow-y:auto;padding:10px 14px;background:var(--bg)}
+.log-line{margin:1px 0;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all}
+.log-line.info{color:var(--text2)}
+.log-line.phase{color:var(--cyan);font-weight:bold}
+.log-line.fail{color:#3a4060}
+.log-line.warn{color:var(--yellow)}
+.log-line.success{color:var(--green);font-weight:bold;font-size:14px}
+.log-line.error{color:var(--red)}
+.log-ts{color:var(--bg4);margin-right:6px}
+
+/* ── Success overlay ───────────────────────────────────────── */
+#success-overlay{
+  display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:100;
+  align-items:center;justify-content:center;
+}
+#success-overlay.show{display:flex}
+#success-box{
+  background:var(--bg2);border:2px solid var(--green);border-radius:12px;
+  padding:40px 50px;text-align:center;max-width:500px;width:90%;
+  box-shadow:0 0 60px rgba(0,255,65,.15);
+}
+#success-box h1{color:var(--green);font-size:28px;margin-bottom:8px;letter-spacing:4px}
+#success-box .found-label{color:var(--text2);font-size:12px;text-transform:uppercase;letter-spacing:2px;margin:16px 0 6px}
+#found-password{
+  color:var(--yellow);font-size:24px;font-weight:bold;padding:12px 20px;
+  background:var(--bg3);border:1px solid var(--yellow);border-radius:6px;
+  letter-spacing:3px;cursor:pointer;position:relative;
+}
+#found-password:hover::after{content:"Click to copy";position:absolute;top:-24px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--text2)}
+#success-box .sub{color:var(--text2);font-size:11px;margin-top:14px}
+#success-box .btn-row{justify-content:center;margin-top:18px}
+
+/* ── Empty state ───────────────────────────────────────────── */
+#terminal-placeholder{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  height:100%;color:var(--text2);gap:10px;
+}
+#terminal-placeholder .big{font-size:48px;opacity:.1}
+#terminal-placeholder .hint{font-size:12px;text-align:center;line-height:1.8;max-width:300px}
+
+/* ── Spinner ───────────────────────────────────────────────── */
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--bg4);border-top-color:var(--cyan);border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Misc ──────────────────────────────────────────────────── */
+.tag{font-size:10px;padding:1px 5px;border-radius:3px;border:1px solid}
+.tag-green{color:var(--green);border-color:var(--green)}
+.tag-red{color:var(--red);border-color:var(--red)}
+.tag-yellow{color:var(--yellow);border-color:var(--yellow)}
+.divider{height:1px;background:var(--border);margin:8px 0}
+</style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────────────────── -->
+<div id="header">
+  <div class="logo">WiFi <span>Predictor</span> &nbsp;/&nbsp; Personal Edition</div>
+  <div id="header-right">
+    <span><span id="conn-dot"></span><span id="conn-label">Disconnected</span></span>
+    <span id="header-ssid" style="color:var(--green)"></span>
+  </div>
+</div>
+
+<!-- ── Main layout ─────────────────────────────────────────────────────── -->
+<div id="app">
+
+  <!-- ══ LEFT PANEL ═══════════════════════════════════════════════════════ -->
+  <div id="left">
+
+    <!-- WiFi Networks -->
+    <div class="card">
+      <div class="card-title" onclick="toggleCard('net-card-body')">
+        &#9001; Target Network
+        <span id="net-count" class="badge">0 found</span>
+        <span style="margin-left:auto">
+          <button class="btn btn-green btn-sm" id="scan-btn" onclick="event.stopPropagation();scanNetworks()">Scan</button>
+        </span>
+      </div>
+      <div class="card-body" id="net-card-body">
+        <div id="network-list"><div id="no-networks">Click Scan to find networks nearby.</div></div>
+        <div id="selected-ssid-display">🎯 Target: <strong id="selected-ssid-text">—</strong></div>
+      </div>
+    </div>
+
+    <!-- Personal Profile -->
+    <div class="card">
+      <div class="card-title" onclick="toggleCard('profile-card-body')">
+        &#9001; Personal Profile
+        <span id="profile-fill-count" class="badge">0 fields</span>
+        <span style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();saveProfile()">Save</button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();loadProfile()">Load</button>
+        </span>
+      </div>
+      <div class="card-body" id="profile-card-body">
+
+        <!-- Identity -->
+        <div class="section-header open" onclick="toggleSection(this)">Identity</div>
+        <div class="section-body open">
+          <div class="form-row">
+            <div><label>First name</label><input type="text" id="pf_first_name" placeholder="e.g. Arjun" oninput="updateFieldCount()"></div>
+            <div><label>Last name</label><input type="text" id="pf_last_name" placeholder="e.g. Sharma" oninput="updateFieldCount()"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Nickname</label><input type="text" id="pf_nickname" placeholder="e.g. Arj" oninput="updateFieldCount()"></div>
+            <div><label>Username / handle</label><input type="text" id="pf_username" placeholder="@arjun99" oninput="updateFieldCount()"></div>
+          </div>
+          <label>WiFi Network Name (SSID)</label>
+          <input type="text" id="pf_ssid" placeholder="Pre-filled from selection" oninput="updateFieldCount()">
+        </div>
+
+        <!-- Dates -->
+        <div class="section-header" onclick="toggleSection(this)">Important Dates</div>
+        <div class="section-body">
+          <div class="form-row">
+            <div><label>Date of birth</label><input type="text" id="pf_dob" placeholder="DD/MM/YYYY" oninput="updateFieldCount()"></div>
+            <div><label>Anniversary</label><input type="text" id="pf_anniversary" placeholder="DD/MM/YYYY" oninput="updateFieldCount()"></div>
+          </div>
+        </div>
+
+        <!-- Contact -->
+        <div class="section-header" onclick="toggleSection(this)">Contact</div>
+        <div class="section-body">
+          <label>Primary mobile</label>
+          <input type="text" id="pf_mobile" placeholder="e.g. 9876543210" oninput="updateFieldCount()">
+          <label>Alternate numbers (comma-separated)</label>
+          <input type="text" id="pf_mobile_alt" placeholder="e.g. 9123456789, 07XXXXXXXX" oninput="updateFieldCount()">
+        </div>
+
+        <!-- Relationships -->
+        <div class="section-header" onclick="toggleSection(this)">Relationships</div>
+        <div class="section-body">
+          <div class="form-row">
+            <div><label>Partner name</label><input type="text" id="pf_partner_name" placeholder="e.g. Priya" oninput="updateFieldCount()"></div>
+            <div><label>Father name</label><input type="text" id="pf_father_name" placeholder="" oninput="updateFieldCount()"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Mother name</label><input type="text" id="pf_mother_name" placeholder="" oninput="updateFieldCount()"></div>
+            <div><label>Children (comma-sep)</label><input type="text" id="pf_child_names" placeholder="e.g. Riya, Dev" oninput="updateFieldCount()"></div>
+          </div>
+          <label>Pet names (comma-separated)</label>
+          <input type="text" id="pf_pet_names" placeholder="e.g. Coco, Bruno" oninput="updateFieldCount()">
+        </div>
+
+        <!-- Favourites -->
+        <div class="section-header" onclick="toggleSection(this)">Favourites</div>
+        <div class="section-body">
+          <div class="form-row">
+            <div><label>Colour</label><input type="text" id="pf_fav_color" placeholder="e.g. black" oninput="updateFieldCount()"></div>
+            <div><label>Food</label><input type="text" id="pf_fav_food" placeholder="e.g. biryani" oninput="updateFieldCount()"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Sport</label><input type="text" id="pf_fav_sport" placeholder="e.g. cricket" oninput="updateFieldCount()"></div>
+            <div><label>Team / club</label><input type="text" id="pf_fav_team" placeholder="e.g. RCB" oninput="updateFieldCount()"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Movie</label><input type="text" id="pf_fav_movie" placeholder="" oninput="updateFieldCount()"></div>
+            <div><label>Artist / band</label><input type="text" id="pf_fav_artist" placeholder="" oninput="updateFieldCount()"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Place</label><input type="text" id="pf_fav_place" placeholder="" oninput="updateFieldCount()"></div>
+            <div><label>Lucky number</label><input type="text" id="pf_fav_number" placeholder="e.g. 7" oninput="updateFieldCount()"></div>
+          </div>
+        </div>
+
+        <!-- Places -->
+        <div class="section-header" onclick="toggleSection(this)">Places & Education</div>
+        <div class="section-body">
+          <div class="form-row">
+            <div><label>School</label><input type="text" id="pf_school" placeholder="" oninput="updateFieldCount()"></div>
+            <div><label>College / university</label><input type="text" id="pf_college" placeholder="" oninput="updateFieldCount()"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Hometown</label><input type="text" id="pf_hometown" placeholder="" oninput="updateFieldCount()"></div>
+            <div><label>Current city</label><input type="text" id="pf_current_city" placeholder="" oninput="updateFieldCount()"></div>
+          </div>
+        </div>
+
+        <!-- Vehicle -->
+        <div class="section-header" onclick="toggleSection(this)">Vehicle</div>
+        <div class="section-body">
+          <div class="form-row">
+            <div><label>Registration number</label><input type="text" id="pf_vehicle_number" placeholder="e.g. KA01AB1234" oninput="updateFieldCount()"></div>
+            <div><label>Model / name</label><input type="text" id="pf_vehicle_model" placeholder="e.g. Swift" oninput="updateFieldCount()"></div>
+          </div>
+        </div>
+
+        <!-- Custom -->
+        <div class="section-header" onclick="toggleSection(this)">Custom Keywords</div>
+        <div class="section-body">
+          <label>Any extra keywords (comma-separated)</label>
+          <input type="text" id="pf_custom_keywords" placeholder="e.g. india, god786, legend" oninput="updateFieldCount()">
+        </div>
+
+      </div><!-- /profile-card-body -->
+    </div><!-- /profile card -->
+  </div><!-- /left -->
+
+  <!-- ══ RIGHT PANEL ══════════════════════════════════════════════════════ -->
+  <div id="right">
+
+    <!-- Previous passwords + Settings -->
+    <div id="right-top">
+      <div id="prev-pw-panel">
+        <div class="card-title" style="margin-bottom:6px">&#9001; Previous Passwords <span class="badge" style="color:var(--green);border-color:var(--green)">Tried first</span></div>
+        <textarea id="prev-passwords" placeholder="Enter passwords you already know about this person&#10;(one per line) — these are tried before everything else."></textarea>
+      </div>
+      <div id="settings-panel">
+        <div class="card-title" style="margin-bottom:6px">&#9001; Settings</div>
+        <label>Min password length: <strong id="min-len-val">6</strong></label>
+        <input type="range" id="min-len-range" min="4" max="12" value="6" oninput="document.getElementById('min-len-val').textContent=this.value">
+        <label>Max password length: <strong id="max-len-val">20</strong></label>
+        <input type="range" id="max-len-range" min="8" max="30" value="20" oninput="document.getElementById('max-len-val').textContent=this.value">
+        <label>Connection timeout: <strong id="timeout-val">12</strong>s</label>
+        <input type="range" id="timeout-range" min="5" max="30" value="12" oninput="document.getElementById('timeout-val').textContent=this.value">
+      </div>
+    </div>
+
+    <!-- Attack controls bar -->
+    <div id="attack-controls">
+      <button class="btn btn-green" id="start-btn" onclick="startAttack()">▶ Start Attack</button>
+      <button class="btn btn-red" id="stop-btn" disabled onclick="stopAttack()">■ Stop</button>
+      <div style="width:1px;height:24px;background:var(--border);margin:0 4px"></div>
+      <div id="phase-badge">IDLE</div>
+      <div style="flex:1"></div>
+      <span id="attack-status" style="color:var(--text2);font-size:11px">Select a network and fill in the profile to begin.</span>
+    </div>
+
+    <!-- Stats bar -->
+    <div id="stats-bar">
+      <div class="stat-item">
+        <div class="stat-label">Tried</div>
+        <div class="stat-value" id="stat-tried">0</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">Total</div>
+        <div class="stat-value dim" id="stat-total">—</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">Speed</div>
+        <div class="stat-value" id="stat-speed">—</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">Phase</div>
+        <div class="stat-value" id="stat-phase" style="font-size:11px;text-transform:uppercase;letter-spacing:1px">—</div>
+      </div>
+      <div class="stat-item" style="flex:1">
+        <div id="progress-wrap">
+          <div id="progress-pct">0%</div>
+          <div id="progress-bar-bg"><div id="progress-bar-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trying display -->
+    <div id="trying-display">
+      <span class="tag tag-yellow" id="pw-phase-tag" style="display:none">—</span>
+      <span id="trying-label">WAITING</span>
+      <span id="trying-pw"></span>
+      <span class="cursor-blink" id="cursor" style="display:none"></span>
+    </div>
+
+    <!-- Terminal log -->
+    <div id="terminal">
+      <div id="terminal-placeholder">
+        <div class="big">&#9608;</div>
+        <div class="hint">
+          1. Scan &amp; select a WiFi network<br>
+          2. Fill in what you know about the person<br>
+          3. Add any known previous passwords<br>
+          4. Click <strong style="color:var(--green)">Start Attack</strong>
+        </div>
+      </div>
+      <div id="log-output" style="display:none"></div>
+    </div>
+
+  </div><!-- /right -->
+</div><!-- /app -->
+
+<!-- ── Success overlay ──────────────────────────────────────────────────── -->
+<div id="success-overlay">
+  <div id="success-box">
+    <h1>&#10003;  CRACKED</h1>
+    <div class="found-label">WiFi Password Found</div>
+    <div id="found-password" onclick="copyPassword(this.textContent)">—</div>
+    <div id="success-meta" class="sub">—</div>
+    <div class="btn-row">
+      <button class="btn btn-green" onclick="copyPassword(document.getElementById('found-password').textContent)">Copy Password</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('success-overlay').classList.remove('show')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── JS ───────────────────────────────────────────────────────────────── -->
+<script>
+// ── Socket.io setup ──────────────────────────────────────────────────────────
+const socket = io();
+let selectedSSID  = null;
+let attackRunning = false;
+
+socket.on("connect", () => {
+  setConn(true);
+  log("Server connection established.", "info");
+});
+socket.on("disconnect", () => setConn(false));
+
+socket.on("server_ready", d => log(d.message, "info"));
+
+socket.on("attack_started", d => {
+  attackRunning = true;
+  setButtons(true);
+  log(`Attack started on "${d.ssid}"  |  prev passwords: ${d.previous}`, "phase");
+});
+
+socket.on("log", d => log(d.text, d.level || "info"));
+
+socket.on("phase", d => {
+  const ph = d.name || "";
+  updatePhaseBadge(ph);
+  document.getElementById("stat-phase").textContent = ph;
+  document.getElementById("pw-phase-tag").textContent = ph;
+  document.getElementById("pw-phase-tag").style.display = "";
+  document.getElementById("stat-total").textContent = d.total ? d.total.toLocaleString() : "—";
+});
+
+socket.on("trying", d => {
+  const pw = d.password || "";
+  document.getElementById("trying-label").textContent = "TESTING";
+  document.getElementById("trying-pw").textContent = pw;
+  document.getElementById("cursor").style.display = "";
+  document.title = `[${pw}] — WiFi Predictor`;
+});
+
+socket.on("progress", d => {
+  document.getElementById("stat-tried").textContent   = (d.tried || 0).toLocaleString();
+  document.getElementById("stat-total").textContent   = d.total  ? d.total.toLocaleString() : "—";
+  document.getElementById("stat-speed").textContent   = d.speed  ? d.speed + "/s" : "—";
+  document.getElementById("stat-phase").textContent   = d.phase  || "—";
+  const pct = d.pct || 0;
+  document.getElementById("progress-bar-fill").style.width = pct + "%";
+  document.getElementById("progress-pct").textContent      = pct.toFixed(1) + "%";
+});
+
+socket.on("found", d => {
+  attackRunning = false;
+  setButtons(false);
+  log(`✔  PASSWORD FOUND: ${d.password}   (tried ${d.tried} passwords in ${d.elapsed}s)`, "success");
+  showSuccess(d.password, d);
+  document.title = `CRACKED: ${d.password}`;
+  document.getElementById("trying-label").textContent = "FOUND";
+  document.getElementById("trying-pw").textContent    = d.password;
+  document.getElementById("cursor").style.display     = "none";
+});
+
+socket.on("done", d => {
+  attackRunning = false;
+  setButtons(false);
+  document.getElementById("trying-label").textContent = "DONE";
+  document.getElementById("trying-pw").textContent    = "";
+  document.getElementById("cursor").style.display     = "none";
+  updatePhaseBadge("");
+  document.title = "WiFi Predictor — No Match";
+});
+
+socket.on("error", d => {
+  attackRunning = false;
+  setButtons(false);
+  log("ERROR: " + (d.message || "Unknown error"), "error");
+});
+
+// ── Network scanning ─────────────────────────────────────────────────────────
+async function scanNetworks() {
+  const btn = document.getElementById("scan-btn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin"></span> Scanning…';
+  log("Scanning for nearby networks…", "info");
+
+  try {
+    const res  = await fetch("/api/scan", {method:"POST"});
+    const data = await res.json();
+    btn.disabled = false;
+    btn.textContent = "Scan";
+
+    if (!data.ok) {
+      log("Scan failed: " + data.error, "error");
+      return;
+    }
+    renderNetworks(data.networks);
+    log(`Scan complete — found ${data.networks.length} network(s).`, "info");
+    document.getElementById("net-count").textContent = data.networks.length + " found";
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = "Scan";
+    log("Scan error: " + e.message, "error");
+  }
+}
+
+function renderNetworks(nets) {
+  const list = document.getElementById("network-list");
+  if (!nets || nets.length === 0) {
+    list.innerHTML = '<div id="no-networks">No networks found. Try again or check adapter.</div>';
+    return;
+  }
+  list.innerHTML = "";
+  nets.sort((a,b) => b.signal - a.signal);
+  nets.forEach(n => {
+    const card = document.createElement("div");
+    card.className = "net-card";
+    card.dataset.ssid = n.ssid;
+    card.innerHTML = `
+      ${signalBars(n.signal)}
+      <div class="net-ssid" title="${esc(n.ssid)}">${esc(n.ssid)}</div>
+      <div class="tag" style="font-size:9px;color:var(--text2)">${n.signal}%</div>
+      <div class="net-sec ${n.security==='Open'?'open':''}">${n.security}</div>
+    `;
+    card.onclick = () => selectNetwork(n.ssid, card);
+    list.appendChild(card);
+  });
+}
+
+function selectNetwork(ssid, cardEl) {
+  document.querySelectorAll(".net-card").forEach(c => c.classList.remove("selected"));
+  cardEl.classList.add("selected");
+  selectedSSID = ssid;
+
+  // Pre-fill SSID field in profile
+  document.getElementById("pf_ssid").value = ssid;
+  updateFieldCount();
+
+  const disp = document.getElementById("selected-ssid-display");
+  disp.style.display = "";
+  document.getElementById("selected-ssid-text").textContent = ssid;
+  document.getElementById("header-ssid").textContent = "🎯 " + ssid;
+  log(`Selected target: "${ssid}"`, "info");
+}
+
+function signalBars(pct) {
+  const lit = pct >= 80 ? 5 : pct >= 60 ? 4 : pct >= 40 ? 3 : pct >= 20 ? 2 : 1;
+  let bars = '<div class="signal-bars">';
+  for (let i=1;i<=5;i++) bars += `<div class="bar ${i<=lit?'lit':''}"></div>`;
+  return bars + "</div>";
+}
+
+// ── Attack ───────────────────────────────────────────────────────────────────
+function startAttack() {
+  if (!selectedSSID) {
+    log("⚠  No network selected. Please scan and select a target network.", "warn");
+    return;
+  }
+  clearLog();
+  log(`▶  Starting attack on: "${selectedSSID}"`, "phase");
+
+  const profile = collectProfile();
+  const prev    = document.getElementById("prev-passwords").value;
+  const minLen  = parseInt(document.getElementById("min-len-range").value);
+  const maxLen  = parseInt(document.getElementById("max-len-range").value);
+  const timeout = parseInt(document.getElementById("timeout-range").value);
+
+  socket.emit("start_attack", {
+    ssid:               selectedSSID,
+    previous_passwords: prev,
+    profile:            profile,
+    min_len:            minLen,
+    max_len:            maxLen,
+    timeout:            timeout,
+  });
+}
+
+function stopAttack() {
+  socket.emit("stop_attack");
+  log("Stop signal sent…", "warn");
+}
+
+// ── Profile helpers ──────────────────────────────────────────────────────────
+function collectProfile() {
+  const listFields = ["mobile_alt","child_names","pet_names","custom_keywords"];
+  const listIds    = ["pf_mobile_alt","pf_child_names","pf_pet_names","pf_custom_keywords"];
+  const obj = {};
+
+  const scalar = [
+    "first_name","last_name","nickname","username","ssid",
+    "dob","anniversary","mobile",
+    "partner_name","father_name","mother_name",
+    "fav_color","fav_food","fav_sport","fav_team","fav_movie",
+    "fav_song","fav_artist","fav_place","fav_animal","fav_number",
+    "school","college","hometown","current_city",
+    "vehicle_number","vehicle_model",
+  ];
+  scalar.forEach(k => {
+    const el = document.getElementById("pf_"+k);
+    if (el) obj[k] = el.value.trim();
+  });
+  listFields.forEach((k, i) => {
+    const raw = document.getElementById(listIds[i]).value.trim();
+    obj[k] = raw ? raw.split(",").map(x=>x.trim()).filter(Boolean) : [];
+  });
+  return obj;
+}
+
+async function saveProfile() {
+  const profile = collectProfile();
+  const res  = await fetch("/api/save_profile", {
+    method:"POST",'headers':{"Content-Type":"application/json"},
+    body: JSON.stringify(profile),
+  });
+  const data = await res.json();
+  if (data.ok) log("Profile saved → " + data.path, "info");
+  else log("Save failed: " + data.error, "error");
+}
+
+async function loadProfile() {
+  const res  = await fetch("/api/load_profile");
+  const data = await res.json();
+  if (!data.ok) { log("Load failed: " + data.error, "error"); return; }
+  const p = data.profile;
+
+  const scalar = [
+    "first_name","last_name","nickname","username","ssid",
+    "dob","anniversary","mobile",
+    "partner_name","father_name","mother_name",
+    "fav_color","fav_food","fav_sport","fav_team","fav_movie",
+    "fav_song","fav_artist","fav_place","fav_animal","fav_number",
+    "school","college","hometown","current_city",
+    "vehicle_number","vehicle_model",
+  ];
+  scalar.forEach(k => {
+    const el = document.getElementById("pf_"+k);
+    if (el && p[k] !== undefined) el.value = p[k];
+  });
+  const listMap = {mobile_alt:"pf_mobile_alt", child_names:"pf_child_names", pet_names:"pf_pet_names", custom_keywords:"pf_custom_keywords"};
+  Object.entries(listMap).forEach(([k,id]) => {
+    const el = document.getElementById(id);
+    if (el && p[k]) el.value = p[k].join(", ");
+  });
+  updateFieldCount();
+  log("Profile loaded from profile.json", "info");
+}
+
+function updateFieldCount() {
+  const profile = collectProfile();
+  let count = 0;
+  Object.values(profile).forEach(v => {
+    if (Array.isArray(v)) { if (v.length > 0) count++; }
+    else if (v && v.trim()) count++;
+  });
+  document.getElementById("profile-fill-count").textContent = count + " fields";
+}
+
+// ── UI helpers ───────────────────────────────────────────────────────────────
+function setConn(ok) {
+  document.getElementById("conn-dot").className = ok ? "ok" : "";
+  document.getElementById("conn-label").textContent = ok ? "Connected" : "Disconnected";
+}
+
+function setButtons(running) {
+  document.getElementById("start-btn").disabled = running;
+  document.getElementById("stop-btn").disabled  = !running;
+  document.getElementById("attack-status").textContent =
+    running ? "Attack in progress…" : "Ready.";
+}
+
+function updatePhaseBadge(phase) {
+  const el = document.getElementById("phase-badge");
+  el.textContent = phase || "IDLE";
+  el.className = ""; el.id = "phase-badge";
+  if (phase.toLowerCase().includes("prev"))    { el.classList.add("prev"); }
+  else if (phase.toLowerCase().includes("common")) { el.classList.add("common"); }
+  else if (phase.toLowerCase().includes("pred"))   { el.classList.add("predicted"); }
+}
+
+function toggleCard(id) {
+  const el = document.getElementById(id);
+  el.classList.toggle("collapsed");
+}
+
+function toggleSection(header) {
+  header.classList.toggle("open");
+  const body = header.nextElementSibling;
+  if (body) body.classList.toggle("open");
+}
+
+// ── Terminal log ─────────────────────────────────────────────────────────────
+let logCount = 0;
+const MAX_LOG = 500;
+
+function log(text, level) {
+  const placeholder = document.getElementById("terminal-placeholder");
+  const output      = document.getElementById("log-output");
+  if (placeholder) placeholder.style.display = "none";
+  output.style.display = "";
+
+  const ts = new Date().toTimeString().slice(0,8);
+  const line = document.createElement("div");
+  line.className = "log-line " + (level || "info");
+  line.innerHTML = `<span class="log-ts">${ts}</span>${esc(text)}`;
+  output.appendChild(line);
+  logCount++;
+
+  // Keep max lines
+  while (output.children.length > MAX_LOG) output.removeChild(output.firstChild);
+
+  // Scroll to bottom
+  const term = document.getElementById("terminal");
+  term.scrollTop = term.scrollHeight;
+}
+
+function clearLog() {
+  const output = document.getElementById("log-output");
+  output.innerHTML = "";
+  logCount = 0;
+  document.getElementById("terminal-placeholder").style.display = "";
+  document.getElementById("log-output").style.display = "none";
+  document.getElementById("stat-tried").textContent  = "0";
+  document.getElementById("stat-total").textContent  = "—";
+  document.getElementById("stat-speed").textContent  = "—";
+  document.getElementById("stat-phase").textContent  = "—";
+  document.getElementById("progress-bar-fill").style.width = "0%";
+  document.getElementById("progress-pct").textContent = "0%";
+  document.getElementById("trying-pw").textContent = "";
+  document.getElementById("trying-label").textContent = "WAITING";
+  document.getElementById("cursor").style.display = "none";
+  document.getElementById("pw-phase-tag").style.display = "none";
+  updatePhaseBadge("");
+}
+
+// ── Success overlay ───────────────────────────────────────────────────────────
+function showSuccess(pw, d) {
+  document.getElementById("found-password").textContent = pw;
+  document.getElementById("success-meta").textContent  =
+    `Tried ${d.tried} passwords · Found in phase: ${d.phase} · Elapsed: ${d.elapsed}s`;
+  document.getElementById("success-overlay").classList.add("show");
+}
+
+function copyPassword(pw) {
+  navigator.clipboard.writeText(pw).then(() => {
+    log("Password copied to clipboard: " + pw, "info");
+  });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;");
+}
+
+// Close success overlay on backdrop click
+document.getElementById("success-overlay").addEventListener("click", function(e) {
+  if (e.target === this) this.classList.remove("show");
+});
+</script>
+</body>
+</html>
